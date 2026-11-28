@@ -2246,6 +2246,10 @@ function updateActivityCompletion(d){
 }
 
 function render(){if(storageRecovery){recoveryScreen();return}if(!db.setupComplete){setup();return}if(db.currentDay&&updateActivityCompletion(db.currentDay))save();navBar();app.innerHTML=view==='today'?today():view==='history'?history():settings();if(storageWriteWarning)app.insertAdjacentHTML('afterbegin',`<div class="notice" role="alert">${esc(storageWriteWarning)} ${unsavedDataCandidate?'<button class="secondary" id="failedSaveExport">Download rejected change</button>':''}</div>`);bind();if(storageWriteWarning&&unsavedDataCandidate)document.querySelector('#failedSaveExport').onclick=()=>downloadTextFile(`babyflow2-rejected-change-${isoDay()}.json`,unsavedDataCandidate);updateWakeWindowTimers()}
+if(!storageRecovery&&db.setupComplete&&db.currentDay&&db.currentDay._reconciledSnapshot!==schedulingSnapshot(db.currentDay)){
+ reconcileDay(db.currentDay);
+ save();
+}
 render();
 // Re-evaluate Auto-Complete when the app becomes visible or while it remains open.
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&db.currentDay){if(updateActivityCompletion(db.currentDay)){save();render()}}});
