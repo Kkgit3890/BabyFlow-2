@@ -1553,7 +1553,7 @@ function generateDay(gm,previousDay=null){
  let d={id:uid(),date:isoDay(),startedAt:new Date().toISOString(),goodMorningActual:gm,events:ev,conflicts:[],overrides:[]};reconcileDay(d);return d;
 }
 function setup(){let step=0;const fields=[['Baby name (optional)','babyName','text',db.profile.babyName],['Good Morning target (optional; time or range)','goodMorning','text',db.settings.goodMorning],['Bedtime target (time or range)','bedtime','text',db.settings.bedtime],['Default feed interval (minutes or range)','feedInterval','text',db.settings.feedInterval],['Default feed duration (minutes or range)','feedDuration','text',db.settings.feedDuration],['Default wake window (minutes or range)','wakeWindow','text',db.settings.wakeWindow],['Default nap duration (minutes or range)','napDuration','text',db.settings.napDuration]];
- function draw(){let f=fields[step];app.innerHTML=`<div class="setup"><span class="badge">BabyFlow 2 (Beta · BF2 v1.0.35)</span><h1 style="margin-top:12px">Set up BabyFlow</h1><p class="muted">Just the essentials. You can change these later.</p>${storageWriteWarning?`<div class="notice" role="alert">${esc(storageWriteWarning)}</div>`:''}${db.meta.storageWarning?`<div class="notice">${esc(db.meta.storageWarning)}</div>`:""}<div class="progress"><span style="width:${((step+1)/fields.length)*100}%"></span></div><div class="card"><label>${f[0]}<input id="setupInput" type="${f[2]}" value="${esc(f[3])}"></label></div><div class="row between">${step?'<button class="secondary" id="back">Back</button>':'<span></span>'}<button id="next">${step===fields.length-1?'Finish':'Next'}</button></div></div>`; nav.innerHTML='';
+ function draw(){let f=fields[step];app.innerHTML=`<div class="setup"><span class="badge">BabyFlow 2 (Beta · BF2 v1.0.36)</span><h1 style="margin-top:12px">Set up BabyFlow</h1><p class="muted">Just the essentials. You can change these later.</p>${storageWriteWarning?`<div class="notice" role="alert">${esc(storageWriteWarning)}</div>`:''}${db.meta.storageWarning?`<div class="notice">${esc(db.meta.storageWarning)}</div>`:""}<div class="progress"><span style="width:${((step+1)/fields.length)*100}%"></span></div><div class="card"><label>${f[0]}<input id="setupInput" type="${f[2]}" value="${esc(f[3])}"></label></div><div class="row between">${step?'<button class="secondary" id="back">Back</button>':'<span></span>'}<button id="next">${step===fields.length-1?'Finish':'Next'}</button></div></div>`; nav.innerHTML='';
  document.querySelector('#back')?.addEventListener('click',()=>{step--;draw()});document.querySelector('#next').onclick=()=>{
   let v=document.querySelector('#setupInput').value.trim(),key=f[1];
   if((key==='bedtime'||key==='goodMorning'&&v)&&!clockSpec(v,key==='bedtime'?db.advanced.bedtimeRangePoint:db.advanced.goodMorningRangePoint)){
@@ -1660,7 +1660,7 @@ function exceptionResolutionHTML(d){
  }).join('')}</div>`;
 }
 function bedtimeResolutionHTML(d){let r=d.bedtimeResolution;if(!r)return '';
- if(db.advanced.showBedtimeResolutionNotice===false)return '<button class="secondary" id="changeBedtimeResolution">Change bedtime decision for today</button>';
+ if(d.conflicts?.some(c=>c?.code==='bedtime-fit')||db.advanced.showBedtimeResolutionNotice===false)return '<button class="secondary" id="changeBedtimeResolution">Change bedtime decision for today</button>';
  let labels={skip:'Skipped final nap',shorten:'Shortened final nap below minimum',push:'Pushed bedtime later'};return `<div class="notice"><strong>Bedtime conflict resolved for today</strong><br>${labels[r.choice]||'Temporary one-day choice applied.'}<div class="conflict-actions"><button id="changeBedtimeResolution" class="secondary">Change decision</button></div></div>`}
 function reopenBedtimeResolution(){
  const d=db.currentDay;if(!d)return;
@@ -1684,8 +1684,8 @@ function reopenBedtimeResolution(){
   reconcileDay(d);save();render();
  }
 }
-function today(){if(!db.currentDay)return `<div class="top"><div><h1>Today</h1><div class="muted">${db.profile.babyName?esc(db.profile.babyName)+"'s ":''}BabyFlow Day</div></div><span class="badge">BF2 v1.0.35</span></div><div class="card"><h2>Start today's BabyFlow</h2><p class="muted">A new BabyFlow Day begins with Good Morning—not at midnight.</p><label>Actual Good Morning<input id="gmStart" type="time" value="${inputClockValue(db.settings.goodMorning,db.advanced.goodMorningRangePoint)}"></label><button class="fab" id="startDay">Start BabyFlow Day</button></div>`;
- let d=db.currentDay;return `${db.meta.storageWarning?`<div class="notice">${esc(db.meta.storageWarning)}</div>`:''}<div class="top"><div><h1>Today</h1><div class="muted">${new Date(d.startedAt).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</div></div><span class="badge">BF2 v1.0.35</span></div>${conflictHTML(d)}${exceptionResolutionHTML(d)}${bedtimeResolutionHTML(d)}${noticesHTML(d)}${d.autoFeedExtensionPaused?'<div class="notice small">Automatic addition of numbered Feeds is paused because you deleted a Feed today. Existing Feeds remain editable. <button id="resumeAutoFeeds" class="secondary" style="margin-top:7px">Resume automatic Feeds</button></div>':''}<div class="card">${timelineHTML(d)}</div><button class="fab" id="add">+ Add to Timeline</button><button class="secondary fab" id="newMorning">Next Good Morning / Start New Day</button>`}
+function today(){if(!db.currentDay)return `<div class="top"><div><h1>Today</h1><div class="muted">${db.profile.babyName?esc(db.profile.babyName)+"'s ":''}BabyFlow Day</div></div><span class="badge">BF2 v1.0.36</span></div><div class="card"><h2>Start today's BabyFlow</h2><p class="muted">A new BabyFlow Day begins with Good Morning—not at midnight.</p><label>Actual Good Morning<input id="gmStart" type="time" value="${inputClockValue(db.settings.goodMorning,db.advanced.goodMorningRangePoint)}"></label><button class="fab" id="startDay">Start BabyFlow Day</button></div>`;
+ let d=db.currentDay;return `${db.meta.storageWarning?`<div class="notice">${esc(db.meta.storageWarning)}</div>`:''}<div class="top"><div><h1>Today</h1><div class="muted">${new Date(d.startedAt).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</div></div><span class="badge">BF2 v1.0.36</span></div>${conflictHTML(d)}${exceptionResolutionHTML(d)}${bedtimeResolutionHTML(d)}${noticesHTML(d)}${d.autoFeedExtensionPaused?'<div class="notice small">Automatic addition of numbered Feeds is paused because you deleted a Feed today. Existing Feeds remain editable. <button id="resumeAutoFeeds" class="secondary" style="margin-top:7px">Resume automatic Feeds</button></div>':''}<div class="card">${timelineHTML(d)}</div><button class="fab" id="add">+ Add to Timeline</button><button class="secondary fab" id="newMorning">Next Good Morning / Start New Day</button>`}
 function history(){return `<div class="top"><div><h1>History</h1><div class="muted">Previous BabyFlow Days are kept indefinitely.</div></div></div>${db.history.length?db.history.slice().reverse().map(d=>`<div class="card history-day" role="button" tabindex="0" data-history-id="${esc(d.id)}"><div class="row between"><strong>${new Date(d.startedAt).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'})}</strong><span class="pill">${d.events.length} events</span></div><div class="small muted" style="margin-top:8px">Good Morning ${time(mins(d.goodMorningActual))} · ${d.events.filter(e=>e.state==='actual').length} Actual</div></div>`).join(''):'<div class="card muted">No previous BabyFlow Days yet.</div>'}`}
 
 // History is a preserved final snapshot. Correcting a past Actual never runs the active-day resolver.
@@ -2058,11 +2058,13 @@ function editOneDayRules(id){
 }
 
 function resolveConflict(choice){
- const d=db.currentDay;if(!d||!['skip','shorten','push'].includes(choice))return;
- const c=d.conflicts.find(x=>typeof x!=='string'&&x.code==='bedtime-fit');
+ const current=db.currentDay;if(!current||!['skip','shorten','push'].includes(choice))return;
+ const c=current.conflicts.find(x=>typeof x!=='string'&&x.code==='bedtime-fit');
  if(!c)return;
+ if(current.bedtimeResolution){alert('Use Change decision to review the existing bedtime choice first.');return}
+ const d=structuredClone(current);
  const naps=d.events.filter(e=>e.type==='nap').sort((a,b)=>(a.actualStart??a.start)-(b.actualStart??b.start));
- const last=naps.at(-1),gn=d.events.find(e=>e.type==='goodnight'),ww=effective('wakeWindow');
+ const last=naps.at(-1),gn=d.events.find(e=>e.type==='goodnight');
  if(!last||!gn)return;
  if(choice==='skip'&&(last.state==='actual'||last.actualStart!=null||last.locked||last.locks?.start||last.locks?.duration||last.locks?.end)){
   alert('Skipping would remove a completed or locked nap. Choose another bedtime option.');return;
@@ -2073,20 +2075,32 @@ function resolveConflict(choice){
  if(choice==='push'&&(gn.actualStart!=null||!movable(gn,'start')||hasProtectedEnd(gn))){
   alert('Goodnight is Actual or locked. BabyFlow cannot push it automatically. No changes were made.');return;
  }
+ const finalWake=eventRule(d,gn,'wakeWindow',naps.length+1);
+ if(choice!=='skip'&&!finalWake){alert('Resolve the final wake window rules first.');return}
  const snapshot=structuredClone(last),goodnightStart=gn.start;
  if(choice==='skip')d.events=d.events.filter(e=>e.id!==last.id);
  if(choice==='shorten'){
-  last.duration=Math.max(1,(gn.actualStart??gn.start)-ww-(last.actualStart??last.start));
+  const minutes=(gn.actualStart??gn.start)-finalWake.preferred-(last.actualStart??last.start);
+  if(minutes<1||minutes>=last.duration||minutes>=Number(db.settings.minCatNap)){
+   alert('Shortening this nap below the minimum cannot resolve this bedtime conflict with the current times.');return;
+  }
+  last.duration=minutes;
   d.overrides.push({type:'napBelowMinimum',eventId:last.id});
  }
  if(choice==='push'){
-  const newBed=effectiveEnd(last)+ww;
+  const newBed=effectiveEnd(last)+finalWake.preferred;
   if(newBed<=(gn.actualStart??gn.start))return;
   gn.start=newBed;
   d.overrides.push({type:'bedtimeLater',minutes:gn.start-clockValue('bedtime')});
  }
  d.bedtimeResolution={choice,snapshot,goodnightStart};
- reconcileDay(d);save();render();
+ reconcileDay(d);
+ const resultingNap=d.events.find(e=>e.id===last.id);
+ const invalidShortening=choice==='shorten'&&(!resultingNap||resultingNap.duration>=snapshot.duration||resultingNap.duration>=Number(db.settings.minCatNap));
+ if(invalidShortening||d.conflicts.some(x=>x?.code==='bedtime-fit'||(x?.actions?.some(a=>a.eventId===last.id)&&!current.conflicts.some(old=>old?.code===x.code)))){
+  alert('This choice cannot resolve the bedtime conflict within the current rules.');return;
+ }
+ db.currentDay=d;save();render();
 }
 function exceptions(){let ex=db.settings.exceptions||(db.settings.exceptions={feeds:{},naps:{},wakeWindows:{}});modal(`<h2>Position Exceptions</h2><p class="muted">Optional V1 overrides by current display position. Leave blank to use the default rule.</p><div class="stack"><label>Feed number<input id="exFeedPos" type="number" min="1" value="1"></label><label>Feed interval (min or range)<input id="exFeedInt" placeholder="e.g. 140-160"></label><label>Feed duration (min or range)<input id="exFeedDur" placeholder="e.g. 15-20"></label><hr><label>Nap number<input id="exNapPos" type="number" min="1" value="1"></label><label>Wake window before nap (min or range)<input id="exWW" placeholder="e.g. 55-65"></label><label>Nap duration (min or range)<input id="exNapDur" placeholder="e.g. 50-75"></label><button id="saveEx">Save Position Exceptions</button><button class="secondary" id="manageConditionalEx">Additional / contextual exceptions</button></div>`);let loadEx=()=>{let fp=+document.querySelector('#exFeedPos').value||1,np=+document.querySelector('#exNapPos').value||1,f=ex.feeds[fp]||{},n=ex.naps[np]||{},w=ex.wakeWindows[np]||{};document.querySelector('#exFeedInt').value=f.feedInterval||'';document.querySelector('#exFeedDur').value=f.feedDuration||'';document.querySelector('#exWW').value=w.wakeWindow||'';document.querySelector('#exNapDur').value=n.napDuration||''};document.querySelector('#exFeedPos').onchange=loadEx;document.querySelector('#exNapPos').onchange=loadEx;loadEx();
  document.querySelector('#manageConditionalEx').onclick=manageConditionalExceptions;document.querySelector('#saveEx').onclick=()=>{let fp=+document.querySelector('#exFeedPos').value||1,np=+document.querySelector('#exNapPos').value||1;const fields=['exFeedInt','exFeedDur','exWW','exNapDur'];for(const id of fields){let v=document.getElementById(id).value.trim();if(v&&(!rangeSpec(v)||rangeSpec(v).min<1)){alert('Please enter whole positive minutes or a valid range for every exception.');return}}ex.feeds[fp]={feedInterval:document.querySelector('#exFeedInt').value.trim(),feedDuration:document.querySelector('#exFeedDur').value.trim()};ex.wakeWindows[np]={wakeWindow:document.querySelector('#exWW').value.trim()};ex.naps[np]={napDuration:document.querySelector('#exNapDur').value.trim()};if(db.currentDay)reconcileDay(db.currentDay);save();closeModal();render()}}
