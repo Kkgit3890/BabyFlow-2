@@ -390,7 +390,7 @@ function exceptionCandidates(d,e,key,pos){
     // The first numbered Feed may be anchored by a Dream Feed from the *previous*
     // BabyFlow Day. Retain that anchor explicitly; there is no preceding numbered
     // Feed in the new day's event list.
-    return !prior&&rule.mode==='afterDreamReset'&&Number.isSafeInteger(current.previousDreamResetAnchor)&&current.previousDreamResetAnchor<st;
+    return !prior&&rule.mode==='afterDreamReset'&&firstDreamAnchor(d,current)<st;
    })():false;
   if(!match)continue;
   const r=rangeSpec(rule.value,rulePoint(key));
@@ -564,6 +564,16 @@ function setOptimizationInfo(e,reason){
  if(startChanged||durationChanged)e.optimization={preferredStart:e.projectedStart,preferredDuration:e.projectedDuration,reason};
  else delete e.optimization;
 }
+function firstDreamAnchor(d,first){
+ const gm=d.events.find(e=>e.type==='goodMorning');
+ const morning=gm?.actualStart??gm?.start;
+ let anchor=first?.previousDreamResetAnchor;
+ for(const e of d.events){
+  const t=e.actualStart??e.start;
+  if(e.type==='dreamFeed'&&t<morning&&(anchor==null||t>anchor))anchor=t;
+ }
+ return anchor;
+}
 function optimizeFeedIntervals(d){
  // Dream/Extra Feeds that reset the interval are independent start-time anchors.
  // A numbered feed following either one is calculated from its start.
@@ -574,10 +584,11 @@ function optimizeFeedIntervals(d){
  // running the segment solver with a null rule would otherwise throw and leave
  // a partially recalculated day. The existing timeline is preserved instead.
  const durationRules=full.map((e,i)=>eventRule(d,e,'feedDuration',i+1));
- const intervalRules=full.map((e,i)=>(i>0||Number.isSafeInteger(e.previousDreamResetAnchor))?
+ const morningAnchor=firstDreamAnchor(d,full[0]);
+ const intervalRules=full.map((e,i)=>(i>0||Number.isSafeInteger(morningAnchor))?
   eventRule(d,e,'feedInterval',i+1):null);
  if(durationRules.some(r=>!r)||intervalRules.some((r,i)=>
-    (i>0||Number.isSafeInteger(full[i].previousDreamResetAnchor))&&!r)){
+    (i>0||Number.isSafeInteger(morningAnchor))&&!r)){
   resolverConflict(d,'feed-rules-pending',
    'At least one Feed rule has incompatible exceptions. Choose the one-day rule before BabyFlow recalculates projected Feed times. Existing times and Locks were preserved.');
   return false;
@@ -599,13 +610,13 @@ function optimizeFeedIntervals(d){
  // Apply a saved cross-day Dream Feed interval/context rule to the first numbered
  // Feed. Other numbered Feeds are handled by the segment solver below.
  const first=full[0];
- if(Number.isSafeInteger(first.previousDreamResetAnchor)){
+ if(Number.isSafeInteger(morningAnchor)){
   const r=intervalRules[0],gm=d.events.find(x=>x.type==='goodMorning');
   if(r&&gm){
    const gmStart=gm.actualStart??gm.start,firstStart=first.actualStart??first.start;
    const latest=resets.filter(x=>{const t=x.actualStart??x.start;return t>=gmStart&&t<firstStart})
     .sort((a,b)=>(b.actualStart??b.start)-(a.actualStart??a.start))[0];
-   const anchor=latest?(latest.actualStart??latest.start):first.previousDreamResetAnchor;
+   const anchor=latest?(latest.actualStart??latest.start):morningAnchor;
    const cycles=latest?1:Math.max(1,Math.ceil((gmStart-anchor)/Math.max(1,r.preferred)));
    const expected=anchor+cycles*r.preferred;
    if(movable(first,'start'))first.start=expected;
@@ -613,6 +624,7 @@ function optimizeFeedIntervals(d){
     resolverConflict(d,'cross-day-reset-'+first.id,`The first numbered Feed cannot meet its ${latest?latest.title:'previous-night Dream Feed'} interval without changing a Lock. The protected start was preserved.`);
   }
  }
+ if(morningAnchor==null&&first.generatedBy==='bf2-feed-sequence'&&!first.userEditedProjection&&movable(first,'start')&&first.projectedStart!=null)first.start=first.projectedStart;
  const nodes=[];
  for(let i=0;i<full.length;i++){
   const f=full[i],val=f.actualStart??f.start;
@@ -964,8 +976,8 @@ const daytime=applicable.filter(e=>e.type!=='dreamFeed'||(e.actualStart??e.start
  // The initial numbered feed stays tied to its initial anchor unless it was manually
  // positioned. Keep the original early-day feed generation policy stable.
  if(feeds.length){
-  const first=feeds[0],initial=first.projectedStart;
-  if(Number.isSafeInteger(first.previousDreamResetAnchor)&&first.state!=='actual'&&first.actualStart==null){
+  const first=feeds[0],initial=first.projectedStart,morningAnchor=firstDreamAnchor(d,first);
+  if(Number.isSafeInteger(morningAnchor)&&first.state!=='actual'&&first.actualStart==null){
    const r=eventRule(d,first,'feedInterval',1);
    if(!r)return false;
    const gmStart=gm.actualStart??gm.start,firstStart=first.actualStart??first.start;
@@ -973,7 +985,7 @@ const daytime=applicable.filter(e=>e.type!=='dreamFeed'||(e.actualStart??e.start
     .sort((a,b)=>(b.actualStart??b.start)-(a.actualStart??a.start))[0];
    if(latest)between(point(latest,'s'),point(first,'s'),r.min,r.max);
    else{
-    const anchor=first.previousDreamResetAnchor;
+    const anchor=morningAnchor;
     const cycles=Math.max(1,Math.ceil((gmStart-anchor)/Math.max(1,r.preferred)));
     between(0,point(first,'s'),anchor+cycles*r.min,anchor+cycles*r.max);
    }
@@ -1405,7 +1417,7 @@ function restoreObsoleteBedtimeChoice(d){
 // relevant has changed, retain the already validated projection and warnings.
 // A code revision, change to any scheduling setting, Actual/Lock, one-day choice,
 // or event field invalidates the snapshot and triggers normal reconciliation.
-const RECONCILE_REVISION='bf2-v1.0.37';
+const RECONCILE_REVISION='bf2-v1.0.38';
 function schedulingSnapshot(d){
  const settingsKeys=['goodMorning','bedtime','feedDuration','feedInterval','wakeWindow','napDuration',
   'extraFeedDuration','dreamFeedDuration','dreamFeedTargets','minCatNap',
@@ -1560,7 +1572,7 @@ function generateDay(gm,previousDay=null){
  let d={id:uid(),date:isoDay(),startedAt:new Date().toISOString(),goodMorningActual:gm,events:ev,conflicts:[],overrides:[]};reconcileDay(d);return d;
 }
 function setup(){let step=0;const fields=[['Baby name (optional)','babyName','text',db.profile.babyName],['Good Morning target (optional; time or range)','goodMorning','text',db.settings.goodMorning],['Bedtime target (time or range)','bedtime','text',db.settings.bedtime],['Default feed interval (minutes or range)','feedInterval','text',db.settings.feedInterval],['Default feed duration (minutes or range)','feedDuration','text',db.settings.feedDuration],['Default wake window (minutes or range)','wakeWindow','text',db.settings.wakeWindow],['Default nap duration (minutes or range)','napDuration','text',db.settings.napDuration]];
- function draw(){let f=fields[step];app.innerHTML=`<div class="setup"><span class="badge">BabyFlow 2 (Beta · BF2 v1.0.37)</span><h1 style="margin-top:12px">Set up BabyFlow</h1><p class="muted">Just the essentials. You can change these later.</p>${storageWriteWarning?`<div class="notice" role="alert">${esc(storageWriteWarning)}</div>`:''}${db.meta.storageWarning?`<div class="notice">${esc(db.meta.storageWarning)}</div>`:""}<div class="progress"><span style="width:${((step+1)/fields.length)*100}%"></span></div><div class="card"><label>${f[0]}<input id="setupInput" type="${f[2]}" value="${esc(f[3])}"></label></div><div class="row between">${step?'<button class="secondary" id="back">Back</button>':'<span></span>'}<button id="next">${step===fields.length-1?'Finish':'Next'}</button></div></div>`; nav.innerHTML='';
+ function draw(){let f=fields[step];app.innerHTML=`<div class="setup"><span class="badge">BabyFlow 2 (Beta · BF2 v1.0.38)</span><h1 style="margin-top:12px">Set up BabyFlow</h1><p class="muted">Just the essentials. You can change these later.</p>${storageWriteWarning?`<div class="notice" role="alert">${esc(storageWriteWarning)}</div>`:''}${db.meta.storageWarning?`<div class="notice">${esc(db.meta.storageWarning)}</div>`:""}<div class="progress"><span style="width:${((step+1)/fields.length)*100}%"></span></div><div class="card"><label>${f[0]}<input id="setupInput" type="${f[2]}" value="${esc(f[3])}"></label></div><div class="row between">${step?'<button class="secondary" id="back">Back</button>':'<span></span>'}<button id="next">${step===fields.length-1?'Finish':'Next'}</button></div></div>`; nav.innerHTML='';
  document.querySelector('#back')?.addEventListener('click',()=>{step--;draw()});document.querySelector('#next').onclick=()=>{
   let v=document.querySelector('#setupInput').value.trim(),key=f[1];
   if((key==='bedtime'||key==='goodMorning'&&v)&&!clockSpec(v,key==='bedtime'?db.advanced.bedtimeRangePoint:db.advanced.goodMorningRangePoint)){
@@ -1618,16 +1630,32 @@ function updateWakeWindowTimers(){
   span.textContent=' · '+parts.join(' · ');
  });
 }
+function previousNightFeed(d,before){
+ const priorDate=new Date(d.startedAt);
+ priorDate.setDate(priorDate.getDate()-1);
+ const previous=db.history.slice().reverse().find(day=>new Date(day.startedAt).toDateString()===priorDate.toDateString());
+ let latest=null;
+ for(const e of previous?.events||[]){
+  if(!['feed','extraFeed','dreamFeed'].includes(e.type))continue;
+  const start=(e.actualStart??e.start)-1440;
+  if(start<before&&(!latest||start>latest.start))latest={start,title:e.title};
+ }
+ return latest;
+}
 function timelineHTML(d){
  let out='',prevNapEnd=d.events.find(e=>e.type==='goodMorning')?.actualStart??d.events.find(e=>e.type==='goodMorning')?.start;
- let prevFullFeed=null;
+ const first=d.events.find(e=>e.type==='feed');
+ let lastFeed=null;
+ let prevFullFeed=Number.isSafeInteger(first?.previousDreamResetAnchor)?{start:first.previousDreamResetAnchor,title:'Dream Feed'}:null;
  const human=delta=>{const m=Math.max(0,Math.round(delta));return m>=60?`${Math.floor(m/60)} hr${Math.floor(m/60)===1?'':'s'}${m%60?' '+(m%60)+' min':''}`:`${m} min`};
  for(let e of d.events){
   const st=e.actualStart??e.start;
   if(e.type==='nap'&&prevNapEnd!=null)out+=wakeWindowHTML('Wake Window',prevNapEnd,st,d);
   if(e.type==='goodnight'&&prevNapEnd!=null&&d.events.some(x=>x.type==='nap'))out+=wakeWindowHTML('Final Wake Window',prevNapEnd,st,d);
   let feedLabel='';
-  if(e.type==='feed'&&prevFullFeed){feedLabel=`${human(st-prevFullFeed.start)} since ${esc(prevFullFeed.title)} (start-to-start)`}
+  const prior=e.type==='dreamFeed'?(lastFeed||previousNightFeed(d,st)):e.type==='feed'?prevFullFeed:null;
+  if(prior&&st>=prior.start)feedLabel=`${human(st-prior.start)} since ${esc(prior.title)} (start-to-start)`;
+  if(['feed','extraFeed','dreamFeed'].includes(e.type))lastFeed={start:st,title:e.title};
   out+=eventHTML(e,feedLabel);
   if(e.type==='nap')prevNapEnd=e.actualEnd??(st+(e.duration||0));
   if(e.type==='feed'||e.type==='dreamFeed'||(e.type==='extraFeed'&&e.resetsInterval))prevFullFeed={start:st,title:e.title};
@@ -1691,8 +1719,8 @@ function reopenBedtimeResolution(){
   reconcileDay(d);save();render();
  }
 }
-function today(){if(!db.currentDay)return `<div class="top"><div><h1>Today</h1><div class="muted">${db.profile.babyName?esc(db.profile.babyName)+"'s ":''}BabyFlow Day</div></div><span class="badge">BF2 v1.0.37</span></div><div class="card"><h2>Start today's BabyFlow</h2><p class="muted">A new BabyFlow Day begins with Good Morning—not at midnight.</p><label>Actual Good Morning<input id="gmStart" type="time" value="${inputClockValue(db.settings.goodMorning,db.advanced.goodMorningRangePoint)}"></label><button class="fab" id="startDay">Start BabyFlow Day</button></div>`;
- let d=db.currentDay;return `${db.meta.storageWarning?`<div class="notice">${esc(db.meta.storageWarning)}</div>`:''}<div class="top"><div><h1>Today</h1><div class="muted">${new Date(d.startedAt).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</div></div><span class="badge">BF2 v1.0.37</span></div>${conflictHTML(d)}${exceptionResolutionHTML(d)}${bedtimeResolutionHTML(d)}${noticesHTML(d)}${d.autoFeedExtensionPaused?'<div class="notice small">Automatic addition of numbered Feeds is paused because you deleted a Feed today. Existing Feeds remain editable. <button id="resumeAutoFeeds" class="secondary" style="margin-top:7px">Resume automatic Feeds</button></div>':''}<div class="card">${timelineHTML(d)}</div><button class="fab" id="add">+ Add to Timeline</button><button class="secondary fab" id="newMorning">Next Good Morning / Start New Day</button>`}
+function today(){if(!db.currentDay)return `<div class="top"><div><h1>Today</h1><div class="muted">${db.profile.babyName?esc(db.profile.babyName)+"'s ":''}BabyFlow Day</div></div><span class="badge">BF2 v1.0.38</span></div><div class="card"><h2>Start today's BabyFlow</h2><p class="muted">A new BabyFlow Day begins with Good Morning—not at midnight.</p><label>Actual Good Morning<input id="gmStart" type="time" value="${inputClockValue(db.settings.goodMorning,db.advanced.goodMorningRangePoint)}"></label><button class="fab" id="startDay">Start BabyFlow Day</button></div>`;
+ let d=db.currentDay;return `${db.meta.storageWarning?`<div class="notice">${esc(db.meta.storageWarning)}</div>`:''}<div class="top"><div><h1>Today</h1><div class="muted">${new Date(d.startedAt).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</div></div><span class="badge">BF2 v1.0.38</span></div>${conflictHTML(d)}${exceptionResolutionHTML(d)}${bedtimeResolutionHTML(d)}${noticesHTML(d)}${d.autoFeedExtensionPaused?'<div class="notice small">Automatic addition of numbered Feeds is paused because you deleted a Feed today. Existing Feeds remain editable. <button id="resumeAutoFeeds" class="secondary" style="margin-top:7px">Resume automatic Feeds</button></div>':''}<div class="card">${timelineHTML(d)}</div><button class="fab" id="add">+ Add to Timeline</button><button class="secondary fab" id="newMorning">Next Good Morning / Start New Day</button>`}
 function history(){return `<div class="top"><div><h1>History</h1><div class="muted">Previous BabyFlow Days are kept indefinitely.</div></div></div>${db.history.length?db.history.slice().reverse().map(d=>`<div class="card history-day" role="button" tabindex="0" data-history-id="${esc(d.id)}"><div class="row between"><strong>${new Date(d.startedAt).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'})}</strong><span class="pill">${d.events.length} events</span></div><div class="small muted" style="margin-top:8px">Good Morning ${time(mins(d.goodMorningActual))} · ${d.events.filter(e=>e.state==='actual').length} Actual</div></div>`).join(''):'<div class="card muted">No previous BabyFlow Days yet.</div>'}`}
 
 // History is a preserved final snapshot. Correcting a past Actual never runs the active-day resolver.
@@ -1701,8 +1729,12 @@ function alignHistoricalClock(raw,reference){
  const candidates=[raw-1440,raw,raw+1440,raw+2880];
  return candidates.reduce((a,b)=>Math.abs(b-reference)<Math.abs(a-reference)?b:a);
 }
-function editedEventStart(raw,day,e){
+function dreamDayField(start=0){
+ return `<label>Dream Feed day<select id="dreamDay"><option value="0">Same date as Good Morning</option><option value="1440" ${start>=1440?'selected':''}>Following date (overnight)</option></select></label>`;
+}
+function editedEventStart(raw,day,e,dayOffset){
  if(raw==null)return null;
+ if(e?.type==='dreamFeed')return raw+(dayOffset??((e.actualStart??e.start)>=1440?1440:0));
  return e?.type==='goodMorning'?raw:clockInBabyFlowDay(raw,day);
 }
 function showHistoryDay(dayId){
@@ -1866,7 +1898,7 @@ function addSheet(){
  document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>addStructural(b.dataset.add));
  document.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>addActivity(b.dataset.act));
 }
-function addStructural(type){let label={feed:'Full Feed',extraFeed:'Extra Feed',dreamFeed:'Dream Feed',nap:'Nap'}[type];modal(`<h2>Add ${label}</h2><p class="small muted">A time earlier than today's Good Morning belongs to the overnight portion of this BabyFlow Day. Its manually entered overnight start will be protected; you can unlock it later in the event editor.</p><div class="stack"><label>Start time<input id="xstart" type="time"></label><button id="xadd">Add</button></div>`);document.querySelector('#xadd').onclick=()=>{let st=clockInBabyFlowDay(mins(document.querySelector('#xstart').value),db.currentDay);if(st==null){alert('Enter a valid time within this BabyFlow Day.');return}let count=db.currentDay.events.filter(e=>e.type===type).length+1,dur=type==='nap'?effective('napDuration'):type==='extraFeed'?effective('extraFeedDuration'):effective('feedDuration'),title=type==='nap'?`Nap ${count}`:type==='dreamFeed'?`Dream Feed ${count}`:type==='extraFeed'?'Extra Feed':`Feed ${db.currentDay.events.filter(e=>e.type==='feed').length+1}`;const added=event(type,title,st,dur,'projected',type==='extraFeed'?{resetsInterval:!!db.settings.extraFeedResetsInterval}:type==='dreamFeed'?{resetsInterval:true}:type==='feed'?{generatedBy:'manual'}:{});
+function addStructural(type){let label={feed:'Full Feed',extraFeed:'Extra Feed',dreamFeed:'Dream Feed',nap:'Nap'}[type];modal(`<h2>Add ${label}</h2><p class="small muted">${type==='dreamFeed'?'Choose the date of this Dream Feed relative to Good Morning.':"A time earlier than today's Good Morning belongs to the overnight portion of this BabyFlow Day. Its manually entered overnight start will be protected; you can unlock it later in the event editor."}</p><div class="stack">${type==='dreamFeed'?dreamDayField():''}<label>Start time<input id="xstart" type="time"></label><button id="xadd">Add</button></div>`);document.querySelector('#xadd').onclick=()=>{const raw=mins(document.querySelector('#xstart').value);let st=type==='dreamFeed'&&raw!=null?raw+Number(document.querySelector('#dreamDay').value):clockInBabyFlowDay(raw,db.currentDay);if(st==null){alert('Enter a valid time within this BabyFlow Day.');return}let count=db.currentDay.events.filter(e=>e.type===type).length+1,dur=type==='nap'?effective('napDuration'):type==='extraFeed'?effective('extraFeedDuration'):effective('feedDuration'),title=type==='nap'?`Nap ${count}`:type==='dreamFeed'?`Dream Feed ${count}`:type==='extraFeed'?'Extra Feed':`Feed ${db.currentDay.events.filter(e=>e.type==='feed').length+1}`;const added=event(type,title,st,dur,'projected',type==='extraFeed'?{resetsInterval:!!db.settings.extraFeedResetsInterval}:type==='dreamFeed'?{resetsInterval:true}:type==='feed'?{generatedBy:'manual'}:{});
  // A deliberately entered overnight start must not be pulled back before
  // midnight by the daytime feed/nap optimizer. Make this explicit start
  // protection visible and independently unlockable in the event editor.
@@ -1923,7 +1955,7 @@ function recordActualParts(e,start,duration,actualEnd,keepDurationLock){
  e.locks={start:false,duration:actualEnd==null&&!!keepDurationLock,end:actualEnd==null&&hasProtectedEnd(e)};
  if(actualEnd!=null)e.lockedEnd=null;
 }
-function editEvent(id){let e=db.currentDay.events.find(x=>x.id===id);if(!e)return;let st=e.actualStart??e.start;let customInstance=e.type==='activity'&&(e.activityType==='custom'||(e.activityType!=='builtin'&&!db.activities.builtins.includes(e.title)));let activityEdit=customInstance?`<label>Activity name<input id="editActivityName" maxlength="80" value="${esc(e.title)}"></label><label><span><input id="saveRenamedActivity" type="checkbox" style="width:auto"> Save new name to my activities</span></label>`:'';modal(`<h2>${esc(e.title)}</h2>${e.optimization?`<div class="notice"><strong>Schedule adjusted</strong><p class="small">${esc(e.optimization.reason)}</p><p class="small muted">Original projected: ${e.optimization.preferredStart!=null?time(e.optimization.preferredStart):'—'}${e.optimization.preferredDuration!=null?' · '+e.optimization.preferredDuration+' mins':''}</p></div>`:''}<div class="stack">${activityEdit}<label>Start time<input id="estart" type="time" value="${String(Math.floor((st%1440)/60)).padStart(2,'0')}:${String(st%60).padStart(2,'0')}"></label>${e.type==='activity'?`<label>End time (optional, can clear)<input id="activityEnd" type="time" value="${e.duration!=null?`${String(Math.floor(((e.actualStart??e.start)+e.duration)%1440/60)).padStart(2,'0')}:${String(((e.actualStart??e.start)+e.duration)%60).padStart(2,'0')}`:''}"></label>`:e.duration!=null?`<label>Duration (minutes)<input id="edur" type="number" value="${e.duration}"></label><label>Actual end (optional)<input id="eend" type="time" value="${e.actualEnd!=null?`${String(Math.floor((e.actualEnd%1440)/60)).padStart(2,'0')}:${String(e.actualEnd%60).padStart(2,'0')}`:''}"></label>`:''}<label>Notes (optional)<textarea id="eventNotes" maxlength="5000" rows="3">${esc(e.notes||'')}</textarea></label><label><span><input id="elock" type="checkbox" style="width:auto" ${e.locked?'checked':''}> Lock entire projected event</span></label><div class="grid2"><label><span><input id="lockStart" type="checkbox" style="width:auto" ${e.locks?.start?'checked':''}> Lock start only</span></label><label><span><input id="lockDur" type="checkbox" style="width:auto" ${e.locks?.duration?'checked':''}> Lock duration only</span></label></div>${e.duration!=null||e.type==='activity'?`<label>Protected end time (optional)<input id="lockedEndTime" type="time" value="${inputTime(hasProtectedEnd(e)?e.lockedEnd:(st+(e.duration||0)))}"></label><label><span><input id="lockEnd" type="checkbox" style="width:auto" ${hasProtectedEnd(e)?'checked':''}> Lock this end time independently</span></label>`:''}${e.type==='dreamFeed'&&e.configuredDreamId&&(e.userDreamEditStart!=null||e.userDreamEditDuration!=null)?`<div class="notice small">This Dream Feed has a one-day edited preference. Your saved Dream Feed target remains unchanged. <button class="secondary" id="resetDreamEdit" type="button">Use saved target again</button></div>`:''}<button id="markActual">${e.state==='actual'?'Save Actual correction':e.type==='activity'?'Confirm Activity happened (Actual)':'Mark Actual / Start at this time'}</button>${e.duration!=null||e.type==='activity'?'<button class="secondary" id="endNow">End Now</button>':''}${e.state==='actual'?'<button class="secondary" id="saveRemainingLocks">Update remaining Locks</button>':'<button class="secondary" id="saveProjected">Save projected time</button>'}${['feed','dreamFeed','nap','goodnight'].includes(e.type)?'<button class="ghost" id="dayOverride">One-day rule override</button>':''}${!['goodMorning','goodnight'].includes(e.type)?'<button class="danger" id="deleteEvent">Delete event</button>':''}</div>`);
+function editEvent(id){let e=db.currentDay.events.find(x=>x.id===id);if(!e)return;let st=e.actualStart??e.start;let customInstance=e.type==='activity'&&(e.activityType==='custom'||(e.activityType!=='builtin'&&!db.activities.builtins.includes(e.title)));let activityEdit=customInstance?`<label>Activity name<input id="editActivityName" maxlength="80" value="${esc(e.title)}"></label><label><span><input id="saveRenamedActivity" type="checkbox" style="width:auto"> Save new name to my activities</span></label>`:'';modal(`<h2>${esc(e.title)}</h2>${e.optimization?`<div class="notice"><strong>Schedule adjusted</strong><p class="small">${esc(e.optimization.reason)}</p><p class="small muted">Original projected: ${e.optimization.preferredStart!=null?time(e.optimization.preferredStart):'—'}${e.optimization.preferredDuration!=null?' · '+e.optimization.preferredDuration+' mins':''}</p></div>`:''}<div class="stack">${activityEdit}${e.type==='dreamFeed'?dreamDayField(st):''}<label>Start time<input id="estart" type="time" value="${String(Math.floor((st%1440)/60)).padStart(2,'0')}:${String(st%60).padStart(2,'0')}"></label>${e.type==='activity'?`<label>End time (optional, can clear)<input id="activityEnd" type="time" value="${e.duration!=null?`${String(Math.floor(((e.actualStart??e.start)+e.duration)%1440/60)).padStart(2,'0')}:${String(((e.actualStart??e.start)+e.duration)%60).padStart(2,'0')}`:''}"></label>`:e.duration!=null?`<label>Duration (minutes)<input id="edur" type="number" value="${e.duration}"></label><label>Actual end (optional)<input id="eend" type="time" value="${e.actualEnd!=null?`${String(Math.floor((e.actualEnd%1440)/60)).padStart(2,'0')}:${String(e.actualEnd%60).padStart(2,'0')}`:''}"></label>`:''}<label>Notes (optional)<textarea id="eventNotes" maxlength="5000" rows="3">${esc(e.notes||'')}</textarea></label><label><span><input id="elock" type="checkbox" style="width:auto" ${e.locked?'checked':''}> Lock entire projected event</span></label><div class="grid2"><label><span><input id="lockStart" type="checkbox" style="width:auto" ${e.locks?.start?'checked':''}> Lock start only</span></label><label><span><input id="lockDur" type="checkbox" style="width:auto" ${e.locks?.duration?'checked':''}> Lock duration only</span></label></div>${e.duration!=null||e.type==='activity'?`<label>Protected end time (optional)<input id="lockedEndTime" type="time" value="${inputTime(hasProtectedEnd(e)?e.lockedEnd:(st+(e.duration||0)))}"></label><label><span><input id="lockEnd" type="checkbox" style="width:auto" ${hasProtectedEnd(e)?'checked':''}> Lock this end time independently</span></label>`:''}${e.type==='dreamFeed'&&e.configuredDreamId&&(e.userDreamEditStart!=null||e.userDreamEditDuration!=null)?`<div class="notice small">This Dream Feed has a one-day edited preference. Your saved Dream Feed target remains unchanged. <button class="secondary" id="resetDreamEdit" type="button">Use saved target again</button></div>`:''}<button id="markActual">${e.state==='actual'?'Save Actual correction':e.type==='activity'?'Confirm Activity happened (Actual)':'Mark Actual / Start at this time'}</button>${e.duration!=null||e.type==='activity'?'<button class="secondary" id="endNow">End Now</button>':''}${e.state==='actual'?'<button class="secondary" id="saveRemainingLocks">Update remaining Locks</button>':'<button class="secondary" id="saveProjected">Save projected time</button>'}${['feed','dreamFeed','nap','goodnight'].includes(e.type)?'<button class="ghost" id="dayOverride">One-day rule override</button>':''}${!['goodMorning','goodnight'].includes(e.type)?'<button class="danger" id="deleteEvent">Delete event</button>':''}</div>`);
  document.querySelector('#resetDreamEdit')?.addEventListener('click',()=>{
   if(!confirm('Return this Dream Feed to its saved target for today? This will clear only its manual time/duration preference, not its Notes, Actuals, or Locks.'))return;
   delete e.userDreamEditStart;delete e.userDreamEditDuration;
@@ -1981,7 +2013,7 @@ function editEvent(id){let e=db.currentDay.events.find(x=>x.id===id);if(!e)retur
  document.querySelector('#saveProjected')?.addEventListener('click',()=>{
   if(e.state==='actual')return; // Actual corrections use their own action.
   let ns=mins(document.querySelector('#estart').value);if(ns==null)return;
-  ns=editedEventStart(ns,db.currentDay,e);
+  ns=editedEventStart(ns,db.currentDay,e,Number(document.querySelector('#dreamDay')?.value));
   const rawDuration=document.querySelector('#edur')?.value;
   const newDuration=rawDuration==null?e.duration:Number(rawDuration);
   if(rawDuration!=null&&(!Number.isInteger(newDuration)||newDuration<0||newDuration>1440)){alert('Enter a duration of 0–1440 minutes.');return}
@@ -2005,7 +2037,7 @@ function editEvent(id){let e=db.currentDay.events.find(x=>x.id===id);if(!e)retur
  });
  document.querySelector('#markActual').onclick=()=>{
   let ns=mins(document.querySelector('#estart').value);if(ns==null)return;
-  ns=editedEventStart(ns,db.currentDay,e);
+  ns=editedEventStart(ns,db.currentDay,e,Number(document.querySelector('#dreamDay')?.value));
   const originalStart=e.actualStart??e.start;
   const rawDuration=document.querySelector('#edur')?.value;
   let newDuration=rawDuration==null?e.duration:Number(rawDuration);
@@ -2033,7 +2065,7 @@ function editEvent(id){let e=db.currentDay.events.find(x=>x.id===id);if(!e)retur
  document.querySelector('#dayOverride')?.addEventListener('click',()=>editOneDayRules(e.id));document.querySelector('#endNow')?.addEventListener('click',()=>{
   const end=currentBabyFlowMinute(db.currentDay);
   let rawStart=mins(document.querySelector('#estart').value);
-  let start=e.actualStart??(rawStart==null?e.start:editedEventStart(rawStart,db.currentDay,e));
+  let start=e.actualStart??(rawStart==null?e.start:editedEventStart(rawStart,db.currentDay,e,Number(document.querySelector('#dreamDay')?.value)));
   if(end<start||end-start>1440){alert('End Now must be after the Actual start and within 24 hours. Please correct the event time first.');return}
   const duration=end-start;
   if(!confirmActualAgainstLocks(e,start,duration,end)||!applyActivityFields(start))return;
@@ -2257,3 +2289,4 @@ setInterval(()=>{if(!document.hidden&&db.currentDay&&updateActivityCompletion(db
 setInterval(()=>{if(!document.hidden)updateWakeWindowTimers()},15000);
 })();
 </script></body></html>
+
